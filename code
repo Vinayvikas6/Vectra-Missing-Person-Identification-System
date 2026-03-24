@@ -1,0 +1,120 @@
+import face_recognition
+import cv2
+import numpy as np
+import serial
+import time
+
+# -------- SERIAL SETUP --------
+try:
+    ser = serial.Serial('COM4', 9600, timeout=1)   # <-- Change COM port if needed
+    time.sleep(2)
+    print("Serial Connected")
+except:
+    print("Serial not connected")
+    ser = None
+
+# -------- CAMERA SETUP --------
+video_capture = cv2.VideoCapture(0)
+print("Camera enabled")
+
+try:
+    # Load known faces
+    KESAVINI_image = face_recognition.load_image_file("baby_1.jpeg")
+    KESAVINI_face_encoding = face_recognition.face_encodings(KESAVINI_image)[0]
+    
+
+    KHAUSALYA_image = face_recognition.load_image_file("baby_2.jpg")
+    KHAUSALYA_face_encoding = face_recognition.face_encodings(KHAUSALYA_image)[0]
+
+    THAMODHARAN_image = face_recognition.load_image_file("baby_3.jpg")
+    THAMODHARAN_face_encoding = face_recognition.face_encodings(THAMODHARAN_image)[0]
+
+    known_face_encodings = [
+        KESAVINI_face_encoding,
+        KHAUSALYA_face_encoding,
+        THAMODHARAN_face_encoding
+    ]
+
+    known_face_names = [
+        "baby_1",
+        "baby_2",
+        "baby_3"
+    ]
+
+except Exception as e:
+    print("Error loading images:", e)
+    video_capture.release()
+    cv2.destroyAllWindows()
+    exit()
+
+last_sent = None   # To avoid sending continuously
+
+while True:
+    ret, frame = video_capture.read()
+    if not ret:
+        print("Camera not detected.")
+        break
+
+    small_frame = cv2.resize(frame, (0, 0), fx=0.25, fy=0.25)
+    rgb_small_frame = small_frame[:, :, ::-1]
+
+    face_locations = face_recognition.face_locations(rgb_small_frame)
+    face_encodings = face_recognition.face_encodings(rgb_small_frame, face_locations)
+
+    face_names = []
+
+    for face_encoding in face_encodings:
+        matches = face_recognition.compare_faces(known_face_encodings, face_encoding)
+        name = "Unknown"
+        if name == "Unknown":
+            ser.write("6".encode())
+            print("serial sent 6")
+
+        face_distances = face_recognition.face_distance(known_face_encodings, face_encoding)
+        best_match_index = np.argmin(face_distances)
+
+        if matches[best_match_index]:
+            name = known_face_names[best_match_index]
+
+        face_names.append(name)
+
+        # -------- SERIAL SEND LOGIC --------
+        if ser is not None:
+            if name == "baby_1" and last_sent != "0":
+                ser.write("1".encode())
+                print("Sent: 1")
+                last_sent = "1"
+
+            elif name == "baby_2" and last_sent != "1":
+                ser.write("2".encode())
+                print("Sent: 2")
+                last_sent = "2"
+
+            elif name == "baby_3" and last_sent != "2":
+                ser.write("3".encode())
+                print("Sent: 3")
+                last_sent = "3"
+            
+
+    # Draw boxes
+    for (top, right, bottom, left), name in zip(face_locations, face_names):
+        top *= 4
+        right *= 4
+        bottom *= 4
+        left *= 4
+
+        cv2.rectangle(frame, (left, top), (right, bottom), (0, 255, 0), 2)
+        cv2.rectangle(frame, (left, bottom - 35), (right, bottom), (0, 255, 0), cv2.FILLED)
+        cv2.putText(frame, name, (left + 6, bottom - 6),
+                    cv2.FONT_HERSHEY_DUPLEX, 1.0, (255, 255, 255), 1)
+
+    cv2.imshow('Face Recognition', frame)
+
+    if cv2.waitKey(1) & 0xFF == ord('q'):
+        break
+
+video_capture.release()
+cv2.destroyAllWindows()
+
+if ser is not None:
+    ser.close() explin the code
